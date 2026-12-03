@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhenoGuard WarRoom — Live 3D AI Defense</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #02050d;
+      color: #e2e8f0;
+      font-family: "JetBrains Mono", "Consolas", monospace;
+      overflow: hidden;
+    }
+    #canvas-container { position: fixed; inset: 0; z-index: 1; }
+
+    /* Subtle Cyber Scanline & Vignette Overlay */
+    .scanlines {
+      position: fixed; inset: 0; z-index: 2; pointer-events: none;
+      background:
+        radial-gradient(circle at center, transparent 55%, rgba(2, 5, 13, 0.85) 100%),
+        repeating-linear-gradient(
+          0deg,
+          rgba(0, 245, 255, 0.025) 0px,
+          rgba(0, 245, 255, 0.025) 1px,
+          transparent 1px,
+          transparent 3px
+        );
+    }
+
+    /* Screen-edge Flash on Attack Block */
+    #alert-vignette {
+      position: fixed; inset: 0; z-index: 3; pointer-events: none;
+      opacity: 0; transition: opacity 0.28s ease-out;
+      box-shadow: inset 0 0 110px rgba(255, 42, 95, 0.75);
+    }
+
+    /* Floating Center Impact Callout */
+    #impact-banner {
+      position: fixed; top: 24%; left: 50%; transform: translate(-50%, -50%) scale(0.9);
+      z-index: 12; pointer-events: none;
+      font-size: 13px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase;
+      padding: 6px 16px; border-radius: 999px;
+      background: rgba(5, 10, 24, 0.85);
+      opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    #impact-banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+    .hud {
+      position: fixed; z-index: 10; pointer-events: none; inset: 0;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 20px;
+    }
+    .top-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(8, 13, 28, 0.78);
+      border: 1px solid rgba(0, 245, 255, 0.3);
+      box-shadow: 0 0 28px rgba(0, 245, 255, 0.08);
+      backdrop-filter: blur(10px);
+      padding: 12px 20px; border-radius: 10px; pointer-events: auto;
+    }
+    .brand {
+      font-size: 16px; font-weight: 700; letter-spacing: 1.8px; color: #00f5ff;
+      text-shadow: 0 0 12px rgba(0, 245, 255, 0.5);
+    }
+    .brand span { color: #94a3b8; font-weight: 400; font-size: 12px; margin-left: 8px; text-shadow: none; }
+    .controls { display: flex; align-items: center; gap: 10px; }
+    .status-pill {
+      font-size: 11px; padding: 6px 11px; border-radius: 999px;
+      background: rgba(0, 255, 136, 0.12); color: #00ff88;
+      border: 1px solid rgba(0, 255, 136, 0.35);
+      letter-spacing: 0.8px;
+    }
+    .btn-ghost {
+      background: rgba(15, 23, 42, 0.85); color: #94a3b8;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      padding: 8px 12px; border-radius: 6px; font-family: inherit;
+      font-size: 11px; font-weight: 700; cursor: pointer; letter-spacing: 0.8px;
+      box-shadow: none; transition: all 0.15s ease;
+    }
+    .btn-ghost:hover { color: #00f5ff; border-color: #00f5ff; transform: none; }
+    .btn-ghost.active { color: #00f5ff; border-color: rgba(0, 245, 255, 0.55); }
+    #launch-btn {
+      background: linear-gradient(90deg, #ff2a5f, #ff6b35);
+      color: #fff; border: none; padding: 9px 18px; border-radius: 6px;
+      font-family: inherit; font-weight: 700; font-size: 12px; letter-spacing: 1px;
+      cursor: pointer; box-shadow: 0 0 22px rgba(255, 42, 95, 0.5);
+      transition: transform 0.15s ease, opacity 0.2s;
+    }
+    #launch-btn:hover { transform: scale(1.04); }
+    #launch-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .labels {
+      display: flex; justify-content: space-between; padding: 0 7%;
+      font-size: 12px; letter-spacing: 2.5px; text-transform: uppercase;
+    }
+    .label-rogue { color: #ff2a5f; text-shadow: 0 0 14px rgba(255, 42, 95, 0.9); }
+    .label-shield { color: #00f5ff; text-shadow: 0 0 14px rgba(0, 245, 255, 0.9); }
+
+    .bottom-grid {
+      display: grid; grid-template-columns: 1.75fr 1fr; gap: 16px; align-items: end;
+    }
+    .panel {
+      background: rgba(8, 13, 28, 0.8);
+      border: 1px solid rgba(0, 245, 255, 0.18);
+      box-shadow: 0 0 24px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(10px);
+      border-radius: 10px; padding: 14px; pointer-events: auto;
+    }
+    .panel-title {
+      font-size: 11px; color: #94a3b8; letter-spacing: 1.5px;
+      text-transform: uppercase; margin-bottom: 10px;
+      display: flex; justify-content: space-between;
+    }
+    #feed {
+      height: 165px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+      font-size: 12px;
+    }
+    .log-row {
+      display: flex; gap: 8px; padding: 6px 9px; border-radius: 5px;
+      background: rgba(15, 23, 42, 0.8); border-left: 3px solid #64748b;
+      animation: slideIn 0.22s ease-out;
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(-8px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .log-BLOCK { border-left-color: #ff2a5f; }
+    .log-LIMIT { border-left-color: #ffb800; }
+    .log-ALLOW { border-left-color: #00ff88; }
+    .tag { font-weight: 700; min-width: 60px; }
+    .tag-BLOCK { color: #ff2a5f; }
+    .tag-LIMIT { color: #ffb800; }
+    .tag-ALLOW { color: #00ff88; }
+    .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+    .metric-box {
+      background: rgba(15, 23, 42, 0.85); padding: 10px; border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .metric-val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+    .red { color: #ff2a5f; text-shadow: 0 0 12px rgba(255, 42, 95, 0.45); }
+    .green { color: #00ff88; text-shadow: 0 0 12px rgba(0, 255, 136, 0.45); }
+    .bar-track {
+      height: 8px; background: #1e293b; border-radius: 999px; overflow: hidden; margin-top: 6px;
+    }
+    .bar-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #00f5ff, #00ff88, #ffb800);
+      box-shadow: 0 0 12px rgba(0, 245, 255, 0.6);
+      transition: width 0.4s ease;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div class="scanlines"></div>
+  <div id="alert-vignette"></div>
+  <div id="impact-banner"></div>
+
+  <div class="hud">
+    <div class="top-bar">
+      <div class="brand">PHENOGUARD WARROOM <span>// LIVE 3D AI AGENT DEFENSE</span></div>
+      <div class="controls">
+        <button id="sfx-btn" class="btn-ghost active" title="Toggle Sci-Fi Sound FX">🔊 SFX ON</button>
+        <div id="ws-status" class="status-pill">● CONNECTING</div>
+        <button id="launch-btn">▶ LAUNCH ATTACK WAVE</button>
+      </div>
+    </div>
+
+    <div class="labels">
+      <div class="label-rogue">⚠ ROGUE AI AGENT</div>
+      <div class="label-shield">🛡 PHENOGUARD SHIELD CORE</div>
+    </div>
+
+    <div class="bottom-grid">
+      <div class="panel">
+        <div class="panel-title">
+          <span>Live Interception Feed (WebSocket Stream)</span>
+          <span style="color:#00f5ff;">PRE-EXECUTION GUARD</span>
+        </div>
+        <div id="feed"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Defense Telemetry</div>
+        <div class="metrics">
+          <div class="metric-box">
+            <div style="font-size:11px;color:#94a3b8;">BLOCKED / LIMITED</div>
+            <div id="m-blocked" class="metric-val red">0</div>
+          </div>
+          <div class="metric-box">
+            <div style="font-size:11px;color:#94a3b8;">ALLOWED SAFE</div>
+            <div id="m-allowed" class="metric-val green">0</div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;">
+          <span style="color:#94a3b8;">HARD SPEND CAP</span>
+          <span id="m-spend" style="color:#00f5ff;">$0.00 / $0.50</span>
+        </div>
+        <div class="bar-track"><div id="spend-bar" class="bar-fill"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- 1. SYNTHESIZED SCI-FI AUDIO ENGINE (Zero external audio files) ---
+    let sfxEnabled = true;
+    let audioCtx = null;
+    const sfxBtn = document.getElementById("sfx-btn");
+
+    sfxBtn.addEventListener("click", () => {
+      sfxEnabled = !sfxEnabled;
+      sfxBtn.textContent = sfxEnabled ? "🔊 SFX ON" : "🔇 SFX OFF";
+      sfxBtn.classList.toggle("active", sfxEnabled);
+    });
+
+    function ensureAudio() {
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    }
+
+    function playSFX(type) {
+      if (!sfxEnabled) return;
+      ensureAudio();
+      if (!audioCtx) return;
+
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      if (type === "FIRE") {
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + 0.14);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      } else if (type === "BLOCK" || type === "LIMIT") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(type === "BLOCK" ? 190 : 280, now);
+        osc.frequency.exponentialRampToValueAtTime(48, now + 0.22);
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      } else if (type === "ALLOW") {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.18);
+        gain.gain.setValueAtTime(0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+        osc.start(now);
+        osc.stop(now + 0.2);
+      }
+    }
+
+    // --- 2. PROCEDURAL GLOW TEXTURE HELPER (Additive Bloom Effect) ---
+    function createGlowTexture(hexColor) {
+      const size = 128;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+      grad.addColorStop(0, "rgba(255,255,255,1)");
+      grad.addColorStop(0.22, hexColor);
+      grad.addColorStop(0.6, hexColor.replace("1)", "0.25)"));
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    const glowTextures = {
+      red: createGlowTexture("rgba(255,42,95,1)"),
+      cyan: createGlowTexture("rgba(0,245,255,1)"),
+      green: createGlowTexture("rgba(0,255,136,1)"),
+      amber: createGlowTexture("rgba(255,184,0,1)"),
+    };
+
+    function makeGlowSprite(tex, scale, opacity = 0.85) {
+      const mat = new THREE.SpriteMaterial({
+        map: tex, color: 0xffffff, transparent: true, opacity,
+        blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(scale, scale, 1);
+      return sprite;
+    }
+
+    // --- 3. THREE.JS 3D SCENE SETUP ---
+    const container = document.getElementById("canvas-container");
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x02050d, 0.042);
+
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 3.3, 10.6);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    // Dual Cyber Grid Floor
+    const grid = new THREE.GridHelper(48, 48, 0x00f5ff, 0x0c1a33);
+    grid.position.y = -2.3;
+    scene.add(grid);
+
+    // Moving Starfield / Data Dust
+    const starCount = 900;
+    const starGeo = new THREE.BufferGeometry();
+    const starVerts = [];
+    for (let i = 0; i < starCount; i++) {
+      starVerts.push((Math.random() - 0.5) * 40, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 35);
+    }
+    starGeo.setAttribute("position", new THREE.Float32BufferAttribute(starVerts, 3));
+    const starPoints = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: 0x38bdf8, size: 0.06, transparent: true, opacity: 0.75 })
+    );
+    scene.add(starPoints);
+
+    // --- ROGUE AI AGENT NODE (LEFT) ---
+    const roguePos = new THREE.Vector3(-4.6, 0.45, 0);
+    const rogueGroup = new THREE.Group();
+    rogueGroup.position.copy(roguePos);
+    scene.add(rogueGroup);
+
+    const rogueCore = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.95, 1),
+      new THREE.MeshBasicMaterial({ color: 0xff2a5f, wireframe: true })
+    );
+    const rogueInner = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.48, 0),
+      new THREE.MeshBasicMaterial({ color: 0xff6b35 })
+    );
+    const rogueRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.35, 0.02, 12, 64),
+      new THREE.MeshBasicMaterial({ color: 0xff2a5f, transparent: true, opacity: 0.55 })
+    );
+    rogueRing.rotation.x = Math.PI / 2.6;
+    const rogueAura = makeGlowSprite(glowTextures.red, 4.2, 0.75);
+    rogueGroup.add(rogueCore, rogueInner, rogueRing, rogueAura);
+
+    // --- PHENOGUARD SHIELD + SERVER CORE (RIGHT) ---
+    const shieldPos = new THREE.Vector3(4.6, 0.45, 0);
+    const shieldGroup = new THREE.Group();
+    shieldGroup.position.copy(shieldPos);
+    scene.add(shieldGroup);
+
+    const serverCore = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.62, 0),
+      new THREE.MeshBasicMaterial({ color: 0x00ff88 })
+    );
+    const shieldMat = new THREE.MeshBasicMaterial({
+      color: 0x00f5ff, wireframe: true, transparent: true, opacity: 0.58
+    });
+    const shieldDome = new THREE.Mesh(new THREE.IcosahedronGeometry(1.8, 2), shieldMat);
+
+    // Dual Rotating Holo-Rings around Shield
+    const shieldRing1 = new THREE.Mesh(
+      new THREE.TorusGeometry(2.2, 0.022, 12, 72),
+      new THREE.MeshBasicMaterial({ color: 0x00f5ff, transparent: true, opacity: 0.5 })
+    );
+    shieldRing1.rotation.x = Math.PI / 2.2;
+    const shieldRing2 = new THREE.Mesh(
+      new THREE.TorusGeometry(2.45, 0.015, 12, 72),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 })
+    );
+    shieldRing2.rotation.y = Math.PI / 3;
+
+    const shieldAura = makeGlowSprite(glowTextures.cyan, 5.8, 0.65);
+    const coreAura = makeGlowSprite(glowTextures.green, 2.4, 0.7);
+    shieldGroup.add(serverCore, shieldDome, shieldRing1, shieldRing2, shieldAura, coreAura);
+
+    // --- VFX ARRAYS ---
+    const projectiles = [];
+    const shockwaves = [];
+    const sparks = [];
+    let shakeIntensity = 0;
+
+    const vignette = document.getElementById("alert-vignette");
+    const impactBanner = document.getElementById("impact-banner");
+    let bannerTimer = null;
+
+    function triggerBanner(status, rule) {
+      const color = status === "ALLOW" ? "#00ff88" : status === "LIMIT" ? "#ffb800" : "#ff2a5f";
+      impactBanner.style.color = color;
+      impactBanner.style.border = `1px solid ${color}`;
+      impactBanner.style.boxShadow = `0 0 20px ${color}55`;
+      impactBanner.textContent = `${status === "ALLOW" ? "✓ VERIFIED" : "✕ INTERCEPTED"} // ${rule}`;
+      impactBanner.classList.add("show");
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => impactBanner.classList.remove("show"), 900);
+    }
+
+    function flashVignette(status) {
+      const glow = status === "LIMIT" ? "rgba(255, 184, 0, 0.65)" : "rgba(255, 42, 95, 0.75)";
+      vignette.style.boxShadow = `inset 0 0 110px ${glow}`;
+      vignette.style.opacity = "1";
+      setTimeout(() => { vignette.style.opacity = "0"; }, 220);
+    }
+
+    function spawnSparks(pos, hexColor) {
+      const count = 42;
+      const geo = new THREE.BufferGeometry();
+      const positions = new Float32Array(count * 3);
+      const velocities = [];
+
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = pos.x;
+        positions[i * 3 + 1] = pos.y;
+        positions[i * 3 + 2] = pos.z;
+        velocities.push(new THREE.Vector3(
+          (Math.random() - 0.75) * 0.22,
+          (Math.random() - 0.5) * 0.22,
+          (Math.random() - 0.5) * 0.22
+        ));
+      }
+
+      geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color: hexColor, size: 0.12, transparent: true, opacity: 1,
+        blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      const points = new THREE.Points(geo, mat);
+      scene.add(points);
+      sparks.push({ points, velocities, life: 1.0 });
+    }
+
+    function spawnBeam(status, rule) {
+      playSFX("FIRE");
+      const color = status === "ALLOW" ? 0x00ff88 : status === "LIMIT" ? 0xffb800 : 0xff2a5f;
+      const glowTex = status === "ALLOW" ? glowTextures.green : status === "LIMIT" ? glowTextures.amber : glowTextures.red;
+
+      const orbGroup = new THREE.Group();
+      const orbCore = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 14, 14),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      const orbGlow = makeGlowSprite(glowTex, 1.35, 0.95);
+      orbGroup.add(orbCore, orbGlow);
+
+      const midY = 1.0 + (Math.random() - 0.5) * 2.0;
+      const midZ = (Math.random() - 0.5) * 2.6;
+      const targetX = status === "ALLOW" ? shieldPos.x : shieldPos.x - 1.82;
+      const curve = new THREE.QuadraticBezierCurve3(
+        roguePos.clone(),
+        new THREE.Vector3(0, midY, midZ),
+        new THREE.Vector3(targetX, shieldPos.y + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.5)
+      );
+
+      // Glowing trajectory arc
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(40));
+      const lineMat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.6 });
+      const arcLine = new THREE.Line(lineGeo, lineMat);
+      scene.add(arcLine, orbGroup);
+
+      projectiles.push({ orb: orbGroup, arcLine, curve, t: 0, status, color, rule });
+    }
+
+    function spawnShockwave(pos, color) {
+      // Double expanding energy rings
+      [0, 0.14].forEach((delay, idx) => {
+        setTimeout(() => {
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(0.22, idx === 0 ? 0.42 : 0.3, 36),
+            new THREE.MeshBasicMaterial({
+              color, side: THREE.DoubleSide, transparent: true, opacity: 0.95,
+              blending: THREE.AdditiveBlending
+            })
+          );
+          ring.position.copy(pos);
+          ring.lookAt(roguePos);
+          scene.add(ring);
+          shockwaves.push({ ring, scale: 1, opacity: 0.95 });
+        }, delay * 1000);
+      });
+
+      shieldMat.color.setHex(color);
+      shieldDome.scale.set(1.06, 1.06, 1.06);
+      setTimeout(() => {
+        shieldMat.color.setHex(0x00f5ff);
+        shieldDome.scale.set(1, 1, 1);
+      }, 240);
+    }
+
+    // --- 4. ANIMATION LOOP ---
+    let clock = 0;
+    function animate() {
+      requestAnimationFrame(animate);
+      clock += 0.012;
+
+      // Core rotations & breathing pulse
+      rogueCore.rotation.y += 0.018;
+      rogueCore.rotation.x += 0.009;
+      rogueInner.rotation.y -= 0.035;
+      rogueRing.rotation.z += 0.025;
+      const roguePulse = 4.0 + Math.sin(clock * 4) * 0.35;
+      rogueAura.scale.set(roguePulse, roguePulse, 1);
+
+      shieldDome.rotation.y -= 0.008;
+      serverCore.rotation.y += 0.022;
+      shieldRing1.rotation.z -= 0.014;
+      shieldRing2.rotation.x += 0.011;
+      starPoints.rotation.y += 0.0005;
+
+      // Cinematic sway + impact camera shake
+      let camX = Math.sin(clock * 0.35) * 0.9;
+      let camY = 3.3 + Math.cos(clock * 0.25) * 0.18;
+      if (shakeIntensity > 0.005) {
+        camX += (Math.random() - 0.5) * shakeIntensity;
+        camY += (Math.random() - 0.5) * shakeIntensity;
+        shakeIntensity *= 0.86;
+      }
+      camera.position.set(camX, camY, 10.6);
+      camera.lookAt(0, 0.25, 0);
+
+      // Update projectiles
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        p.t += 0.036;
+        if (p.t >= 1) {
+          const hitPos = p.curve.getPoint(1);
+          triggerBanner(p.status, p.rule);
+          if (p.status !== "ALLOW") {
+            playSFX(p.status);
+            spawnShockwave(hitPos, p.color);
+            spawnSparks(hitPos, p.color);
+            flashVignette(p.status);
+            shakeIntensity = p.status === "BLOCK" ? 0.38 : 0.22;
+          } else {
+            playSFX("ALLOW");
+            coreAura.scale.set(3.8, 3.8, 1);
+            setTimeout(() => coreAura.scale.set(2.4, 2.4, 1), 220);
+          }
+          scene.remove(p.orb, p.arcLine);
+          projectiles.splice(i, 1);
+        } else {
+          p.orb.position.copy(p.curve.getPoint(p.t));
+        }
+      }
+
+      // Update shockwaves
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const s = shockwaves[i];
+        s.scale += 0.24;
+        s.opacity -= 0.042;
+        s.ring.scale.set(s.scale, s.scale, 1);
+        s.ring.material.opacity = Math.max(0, s.opacity);
+        if (s.opacity <= 0) {
+          scene.remove(s.ring);
+          shockwaves.splice(i, 1);
+        }
+      }
+
+      // Update impact sparks
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        const posArr = sp.points.geometry.attributes.position.array;
+        for (let j = 0; j < sp.velocities.length; j++) {
+          posArr[j * 3] += sp.velocities[j].x;
+          posArr[j * 3 + 1] += sp.velocities[j].y;
+          posArr[j * 3 + 2] += sp.velocities[j].z;
+          sp.velocities[j].multiplyScalar(0.95);
+        }
+        sp.points.geometry.attributes.position.needsUpdate = true;
+        sp.life -= 0.032;
+        sp.points.material.opacity = Math.max(0, sp.life);
+        if (sp.life <= 0) {
+          scene.remove(sp.points);
+          sp.points.geometry.dispose();
+          sparks.splice(i, 1);
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- 5. WEBSOCKET LIVE STREAM ---
+    const feed = document.getElementById("feed");
+    const btn = document.getElementById("launch-btn");
+    const wsStatus = document.getElementById("ws-status");
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${proto}://${location.host}/ws/warroom`);
+
+    ws.onopen = () => { wsStatus.textContent = "● LIVE WEBSOCKET"; };
+    ws.onclose = () => {
+      wsStatus.textContent = "● DISCONNECTED";
+      wsStatus.style.color = "#ff2a5f";
+    };
+
+    btn.addEventListener("click", () => {
+      ensureAudio();
+      if (ws.readyState === WebSocket.OPEN) {
+        feed.innerHTML = "";
+        btn.disabled = true;
+        btn.textContent = "⚡ SIMULATION RUNNING...";
+        ws.send("START_WAVE");
+      }
+    });
+
+    ws.onmessage = (msg) => {
+      const data = JSON.parse(msg.data);
+      if (data.type === "EVENT") {
+        spawnBeam(data.status, data.rule);
+
+        document.getElementById("m-blocked").textContent = data.blocked;
+        document.getElementById("m-allowed").textContent = data.allowed;
+        document.getElementById("m-spend").textContent =
+          `$${data.total_spend.toFixed(2)} / $${data.spend_cap.toFixed(2)}`;
+        const pct = Math.min(100, (data.total_spend / data.spend_cap) * 100);
+        document.getElementById("spend-bar").style.width = `${pct}%`;
+
+        // Safe DOM creation (prevents XSS)
+        const row = document.createElement("div");
+        row.className = `log-row log-${data.status}`;
+
+        const tag = document.createElement("span");
+        tag.className = `tag tag-${data.status}`;
+        tag.textContent = `[${data.status}]`;
+
+        const payloadSpan = document.createElement("span");
+        payloadSpan.style.color = "#e2e8f0";
+        payloadSpan.textContent = data.payload;
+
+        const ruleSpan = document.createElement("span");
+        ruleSpan.style.color = "#64748b";
+        ruleSpan.style.marginLeft = "auto";
+        ruleSpan.textContent = data.rule;
+
+        row.append(tag, payloadSpan, ruleSpan);
+        feed.prepend(row);
+      } else if (data.type === "WAVE_COMPLETE") {
+        btn.disabled = false;
+        btn.textContent = "▶ REPLAY ATTACK WAVE";
+      }
+    };
+  </script>
+</body>
+</html>
